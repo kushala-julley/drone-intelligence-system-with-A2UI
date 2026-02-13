@@ -1,9 +1,13 @@
+import logging
+logger = logging.getLogger("Compliance_Tool")
+
 def check_compliance(drone_weight_kg: float, zone: str):
     """
     Check DGCA compliance and return human-readable explanation.
     """
 
     # ---- Drone classification ----
+    logger.info(f"Step 1: Classifying drone weight ({drone_weight_kg}kg)")
     if drone_weight_kg <= 0.25:
         classification = "Nano"
     elif drone_weight_kg <= 2:
@@ -14,6 +18,7 @@ def check_compliance(drone_weight_kg: float, zone: str):
         classification = "Medium"
 
     # ---- Zone permissions ----
+    logger.info(f"Step 2: Checking airspace permissions for {zone} zone")
     zone = zone.lower()
 
     if zone == "green":
@@ -34,8 +39,22 @@ def check_compliance(drone_weight_kg: float, zone: str):
         license_rule = "A remote pilot license is mandatory for this drone category."
 
     # ---- Final explanation ----
-    return (
+    text_answer = (
         f"This drone falls under the **{classification}** category as per DGCA weight classification. "
         f"It is planned to operate in a **{zone.capitalize()} Zone**. {permission} "
         f"{license_rule}"
     )
+
+    a2ui_json = {
+        "type": "card",
+        "title": f"DGCA Compliance: {classification} Drone",
+        "content": [
+            {"type": "stat", "label": "Classification", "value": classification},
+            {"type": "stat", "label": "Zone Status", "value": zone.capitalize()},
+            {"type": "text", "value": permission},
+            {"type": "text", "value": license_rule}
+        ]
+    }
+
+    import json
+    return f"{text_answer}\n\n---a2ui_JSON---\n[{{\"op\": \"render\", \"item\": {json.dumps(a2ui_json)}}}]"

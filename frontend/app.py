@@ -1,7 +1,73 @@
 import streamlit as st
 import requests
+import json
+import re
 
-API_URL = "http://127.0.0.1:8000"
+API_URL = "http://127.0.0.1:8001"
+
+# ---------------- A2UI RENDERER ----------------
+def render_a2ui(text: str):
+    """Parses and renders official A2UI message lists."""
+    if not text:
+        return
+
+    if "---a2ui_JSON---" not in text:
+        st.write(text)
+        return
+
+    parts = text.split("---a2ui_JSON---")
+    main_text = parts[0].strip()
+    raw_json = parts[1].strip()
+
+    if main_text:
+        st.write(main_text)
+
+    try:
+        raw_data = json.loads(raw_json)
+        
+        # Robustness: Check if we have a single object or a formal A2UI message list
+        if isinstance(raw_data, dict):
+            messages = [{"op": "render", "item": raw_data}]
+        else:
+            messages = raw_data
+        
+        # Process each message
+        for msg in messages:
+            if msg.get("op") == "render":
+                data = msg.get("item", {})
+                
+                if data.get("type") == "card":
+                    with st.container(border=True):
+                        if data.get("title"):
+                            st.markdown(f"## {data['title']}")
+                        
+                        content = data.get("content", [])
+                        
+                        # Stats row
+                        stats = [item for item in content if item.get("type") == "stat"]
+                        if stats:
+                            cols = st.columns(len(stats))
+                            for i, stat in enumerate(stats):
+                                cols[i].metric(stat["label"], stat["value"])
+                        
+                        # Other content
+                        for item in content:
+                            if item["type"] == "text":
+                                st.write(item["value"])
+                            elif item["type"] == "list":
+                                for li in item.get("items", []):
+                                    st.markdown(f"• {li}")
+                            elif item["type"] == "info":
+                                st.info(item["value"])
+                            elif item["type"] == "warning":
+                                st.warning(item["value"])
+                            elif item["type"] == "expander":
+                                with st.expander(item.get("label", "Details")):
+                                    st.write(item["value"])
+        
+    except Exception as e:
+        st.error(f"Render Error: {e}")
+        st.code(raw_json)
 
 st.set_page_config(
     page_title="Drone Intelligence System",
@@ -23,21 +89,24 @@ with tab1:
     question = st.text_input("Enter your question")
 
     if st.button("Ask"):
+        print(f"\n[FRONTEND] User Clicked 'Ask' - Question: {question}")
         try:
             res = requests.post(
                 f"{API_URL}/chat",
                 json={"question": question},
-                timeout=10
+                timeout=90
             )
 
             if res.status_code != 200:
                 st.error(f"API Error: {res.text}")
             else:
                 data = res.json()
-                st.success(data.get("answer", "No answer returned"))
+                print("[FRONTEND] Received response from AI Server. Rendering...")
+                render_a2ui(data.get("answer", ""))
 
                 if data.get("source"):
-                    st.caption(f"Source: {data['source']}")
+                    st.divider()
+                    st.caption(f"📚 Sources: {data['source']}")
 
         except Exception as e:
             st.error(f"Error contacting API: {e}")
@@ -48,13 +117,15 @@ with tab2:
     acres = st.number_input("Farm size (acres)", min_value=1, step=1)
 
     if st.button("Calculate ROI"):
+        print(f"\n[FRONTEND] User Clicked 'Calculate ROI' - Size: {acres}")
         try:
             res = requests.post(
                 f"{API_URL}/roi",
                 json={"farm_size_acres": acres}
             )
 
-            st.success(res.json()["result"])
+            print("[FRONTEND] Received ROI card. Rendering...")
+            render_a2ui(res.json()["result"])
 
         except Exception as e:
             st.error(f"Error: {e}")
@@ -77,6 +148,7 @@ with tab3:
     )
 
     if st.button("Estimate Flight Time"):
+        print(f"\n[FRONTEND] User Clicked 'Estimate Flight Time' - Battery: {battery_percent}%")
         res = requests.post(
             f"{API_URL}/flight-time",
             json={
@@ -87,7 +159,8 @@ with tab3:
             }
         )
 
-        st.success(res.json()["result"])
+        print("[FRONTEND] Received Estimator card. Rendering...")
+        render_a2ui(res.json()["result"])
 
 # ---------------- DGCA COMPLIANCE CHECK ----------------
 with tab4:
@@ -97,6 +170,7 @@ with tab4:
     zone = st.selectbox("Airspace Zone", ["green", "yellow", "red"])
 
     if st.button("Check Compliance"):
+        print(f"\n[FRONTEND] User Clicked 'Check Compliance' - Weight: {weight}kg")
         try:
             res = requests.post(
                 f"{API_URL}/compliance",
@@ -111,7 +185,8 @@ with tab4:
                 st.error(f"API Error: {res.text}")
             else:
                 data = res.json()
-                st.success(data["result"])
+                print("[FRONTEND] Received Compliance card. Rendering...")
+                render_a2ui(data["result"])
 
         except Exception as e:
             st.error(f"Error: {e}")
